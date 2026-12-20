@@ -1,0 +1,34 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Environment & caches
+.env
+.env.*
+!.env.example
+.cache/
+
+# Mutable runtime data (SQLite DB)
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/*.db-journal
+
+# Downloaded/generated static GIS assets & fonts (fetched by scripts/fetch_geodata.py)
+assets/geo/*.geojson
+assets/geo/*.json
+assets/fonts/*.ttf
+
+# Frontend
+webapp/node_modules/
+webapp/dist/
+webapp/*.tsbuildinfo
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

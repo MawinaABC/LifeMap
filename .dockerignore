@@ -1,0 +1,15 @@
+.venv/
+.git/
+.gitignore
+.cache/
+.env
+.env.*
+data/
+tests/
+assets/
+webapp/node_modules/
+webapp/dist/
+**/__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.md
