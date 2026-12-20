@@ -1,0 +1,15 @@
+.git
+.venv
+.cache
+.env
+.env.*
+data
+tests
+**/__pycache__
+.pytest_cache
+.ruff_cache
+webapp/node_modules
+webapp/dist
+README.md
+Dockerfile
+.dockerignore

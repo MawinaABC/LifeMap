@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "pnpm --dir webapp install --frozen-lockfile && pnpm --dir webapp run build",
+  "buildCommand": "npx --yes pnpm@9.15.9 --dir webapp install --frozen-lockfile && npx --yes pnpm@9.15.9 --dir webapp run build",
   "outputDirectory": "webapp/dist",
   "functions": {
     "api/index.py": {
