@@ -1,0 +1,37 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "pnpm --dir webapp install --frozen-lockfile && pnpm --dir webapp run build",
+  "outputDirectory": "webapp/dist",
+  "functions": {
+    "api/index.py": {
+      "includeFiles": "{assets/**,backend/db/schema.sql}",
+      "excludeFiles": "{tests/**,webapp/**,.cache/**,data/**,scripts/**}"
+    }
+  },
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/index" },
+    { "source": "/webhook/(.*)", "destination": "/api/index" },
+    { "source": "/healthz", "destination": "/api/index" },
+    { "source": "/((?!api/|webhook/|healthz|assets/).*)", "destination": "/index.html" }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "same-origin" },
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; script-src 'self' https://telegram.org; connect-src 'self' https://tiles.openfreemap.org; img-src 'self' data: blob: https://tiles.openfreemap.org; style-src 'self' 'unsafe-inline'; font-src 'self' data: https://tiles.openfreemap.org; worker-src 'self' blob:; child-src 'self' blob:; frame-ancestors 'self' https://web.telegram.org https://webk.telegram.org https://webz.telegram.org;"
+        }
+      ]
+    }
+  ],
+  "schedules": {
+    "hourly-memories": {
+      "schedule": "0 * * * *",
+      "path": "/api/v1/cron/memories",
+      "requestMethod": "POST"
+    }
+  }
+}

@@ -150,8 +150,8 @@ def build_countries(src_path: Path, out_dir: Path) -> int:
         name_ru = str(_prop(props, "NAME_RU", "NAME_LOCAL") or name_en)
         clean_props = {"code": code, "name_ru": name_ru, "name_en": name_en}
 
-        idx_geom = _prepare_geom(feat.get("geometry"), tolerance=0.002, precision=4)
-        dsp_geom = _prepare_geom(feat.get("geometry"), tolerance=0.025, precision=3)
+        idx_geom = _prepare_geom(feat.get("geometry"), tolerance=0.005, precision=3)
+        dsp_geom = _prepare_geom(feat.get("geometry"), tolerance=0.03, precision=3)
         if idx_geom:
             index_features.append(
                 {"type": "Feature", "properties": clean_props, "geometry": idx_geom}
@@ -202,8 +202,8 @@ def build_regions(src_path: Path, out_dir: Path) -> int:
             "name_en": name_en,
         }
 
-        idx_geom = _prepare_geom(feat.get("geometry"), tolerance=0.002, precision=4)
-        dsp_geom = _prepare_geom(feat.get("geometry"), tolerance=0.015, precision=3)
+        idx_geom = _prepare_geom(feat.get("geometry"), tolerance=0.008, precision=3)
+        dsp_geom = _prepare_geom(feat.get("geometry"), tolerance=0.02, precision=3)
         if idx_geom:
             index_features.append(
                 {"type": "Feature", "properties": clean_props, "geometry": idx_geom}

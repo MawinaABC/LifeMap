@@ -1,4 +1,8 @@
-"""Single-origin FastAPI application serving REST API, Telegram Bot, and Mini App SPA."""
+"""Single-origin FastAPI application serving REST API, Telegram Bot, and Mini App SPA.
+
+Supports both long-running local/VPS/Docker mode (with SQLite + polling) and
+serverless deployment on Vercel Hobby + Turso (with webhook + Vercel Schedules).
+"""
 
 from __future__ import annotations
 
@@ -80,74 +84,99 @@ def create_app(
         format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
     )
 
-    @asynccontextmanager
-    async def lifespan(app: FastAPI):
-        database = db or Database(cfg.db_path)
-        await database.connect()
+    init_lock = asyncio.Lock()
 
-        index = geo_index or NaturalEarthIndex(cfg.geo_data_dir)
-        users_repo = UserRepository(database)
-        checkins_repo = CheckinRepository(database)
-        wishlist_repo = WishlistRepository(database)
-        zones_repo = PrivacyZoneRepository(database)
+    async def ensure_initialized(app: FastAPI) -> None:
+        """Idempotent startup so serverless adapters without ASGI lifespan still initialize."""
+        if getattr(app.state, "_initialized", False):
+            return
+        async with init_lock:
+            if getattr(app.state, "_initialized", False):
+                return
+            database = db or Database(
+                cfg.db_path,
+                turso_url=cfg.turso_database_url,
+                turso_auth_token=cfg.turso_auth_token,
+            )
+            await database.connect()
 
-        memories_svc = MemoriesService(checkins_repo, users_repo)
-        checkin_svc = CheckinService(
-            users=users_repo,
-            checkins=checkins_repo,
-            wishlist=wishlist_repo,
-            privacy_zones=zones_repo,
-            geo_index=index,
-            memories=memories_svc,
-        )
-        wishlist_svc = WishlistService(
-            wishlist=wishlist_repo,
-            geo_index=index,
-            checkin_service=checkin_svc,
-        )
-        poster_svc = PosterService(index, fonts_dir=str(cfg.fonts_dir))
-        photo_cache = PhotoCache(
-            max_mb=cfg.photo_cache_max_mb,
-            ttl_sec=cfg.photo_url_ttl_sec,
-        )
+            index = geo_index or NaturalEarthIndex(cfg.geo_data_dir)
+            users_repo = UserRepository(database)
+            checkins_repo = CheckinRepository(database)
+            wishlist_repo = WishlistRepository(database)
+            zones_repo = PrivacyZoneRepository(database)
 
-        active_bot = bot
-        dp = None
-        if active_bot is None and cfg.resolved_bot_mode != "disabled":
-            active_bot = build_bot(cfg.bot_token)
-
-        if active_bot is not None:
-            ctx = AppContext(
-                settings=cfg,
+            memories_svc = MemoriesService(checkins_repo, users_repo)
+            checkin_svc = CheckinService(
                 users=users_repo,
                 checkins=checkins_repo,
                 wishlist=wishlist_repo,
                 privacy_zones=zones_repo,
-                checkin_service=checkin_svc,
-                wishlist_service=wishlist_svc,
-                memories_service=memories_svc,
-                poster_service=poster_svc,
+                geo_index=index,
+                memories=memories_svc,
             )
-            dp = build_dispatcher(ctx)
+            wishlist_svc = WishlistService(
+                wishlist=wishlist_repo,
+                geo_index=index,
+                checkin_service=checkin_svc,
+            )
+            poster_svc = PosterService(index, fonts_dir=str(cfg.fonts_dir))
+            photo_cache = PhotoCache(
+                max_mb=cfg.photo_cache_max_mb,
+                ttl_sec=cfg.photo_url_ttl_sec,
+            )
 
-        app.state.settings = cfg
-        app.state.db = database
-        app.state.geo_index = index
-        app.state.users = users_repo
-        app.state.checkins = checkins_repo
-        app.state.wishlist = wishlist_repo
-        app.state.privacy_zones = zones_repo
-        app.state.memories_service = memories_svc
-        app.state.checkin_service = checkin_svc
-        app.state.wishlist_service = wishlist_svc
-        app.state.poster_service = poster_svc
-        app.state.photo_cache = photo_cache
-        app.state.bot = active_bot
-        app.state.dp = dp
+            active_bot = bot
+            dp = None
+            own_bot_session = False
+            if active_bot is None and cfg.resolved_bot_mode != "disabled":
+                active_bot = build_bot(cfg.bot_token)
+                own_bot_session = True
 
+            if active_bot is not None:
+                ctx = AppContext(
+                    settings=cfg,
+                    users=users_repo,
+                    checkins=checkins_repo,
+                    wishlist=wishlist_repo,
+                    privacy_zones=zones_repo,
+                    checkin_service=checkin_svc,
+                    wishlist_service=wishlist_svc,
+                    memories_service=memories_svc,
+                    poster_service=poster_svc,
+                )
+                dp = build_dispatcher(ctx, db=database)
+
+            app.state.settings = cfg
+            app.state.db = database
+            app.state.geo_index = index
+            app.state.users = users_repo
+            app.state.checkins = checkins_repo
+            app.state.wishlist = wishlist_repo
+            app.state.privacy_zones = zones_repo
+            app.state.memories_service = memories_svc
+            app.state.checkin_service = checkin_svc
+            app.state.wishlist_service = wishlist_svc
+            app.state.poster_service = poster_svc
+            app.state.photo_cache = photo_cache
+            app.state.bot = active_bot
+            app.state.dp = dp
+            app.state._own_bot_session = own_bot_session
+            app.state._initialized = True
+            log.info(
+                "LifeMap initialized (db_backend=%s, bot_mode=%s, geo_loaded=%s)",
+                database.backend_name,
+                cfg.resolved_bot_mode,
+                index.is_loaded,
+            )
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        await ensure_initialized(app)
+        active_bot = app.state.bot
+        dp = app.state.dp
         polling_task: asyncio.Task | None = None
         memories_task: asyncio.Task | None = None
-        own_bot_session = bot is None and active_bot is not None
 
         if start_background_tasks and active_bot is not None and dp is not None:
             memories_task = asyncio.create_task(_memories_loop(app), name="lifemap-memories")
@@ -179,15 +208,21 @@ def create_app(
                 memories_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await memories_task
-            if own_bot_session and active_bot is not None:
+            if getattr(app.state, "_own_bot_session", False) and app.state.bot is not None:
                 with contextlib.suppress(Exception):
-                    await active_bot.session.close()
-            await database.close()
+                    await app.state.bot.session.close()
+            if getattr(app.state, "db", None) is not None:
+                await app.state.db.close()
+            app.state._initialized = False
 
     app = FastAPI(title="LifeMap API", version="0.1.0", lifespan=lifespan)
+    app.state.settings = cfg
+    app.state._initialized = False
 
     @app.middleware("http")
-    async def security_headers_middleware(request: Request, call_next):
+    async def security_and_init_middleware(request: Request, call_next):
+        if not getattr(request.app.state, "_initialized", False):
+            await ensure_initialized(request.app)
         response = await call_next(request)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "same-origin")
@@ -219,7 +254,7 @@ def create_app(
         await dp.feed_update(active_bot, update)
         return {"ok": True}
 
-    # Single-origin static SPA hosting (Telegram Bot API 10.2 July 20, 2026 requirement)
+    # Single-origin static SPA hosting (used in local/VPS mode; on Vercel CDN serves webapp/dist)
     dist_dir = Path(cfg.webapp_dist_dir)
     assets_dir = dist_dir / "assets"
     if assets_dir.is_dir():

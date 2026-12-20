@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 
 from backend.api.auth import TelegramAuthUser, get_current_user
 from backend.api.schemas import (
@@ -147,11 +148,62 @@ async def healthz(request: Request) -> dict[str, object]:
     return {
         "status": "ok" if (db_ok and geo_ok) else "degraded",
         "db_ok": db_ok,
+        "db_backend": request.app.state.db.backend_name,
         "geo_loaded": geo_ok,
         "bot_mode": settings.resolved_bot_mode,
         "webapp_url": settings.effective_webapp_url,
         "dev_mode": settings.dev_mode,
     }
+
+
+def _verify_cron_bearer(authorization: str | None, cron_secret: str) -> bool:
+    if not cron_secret or not authorization:
+        return False
+    prefix = "Bearer "
+    if not authorization.startswith(prefix):
+        return False
+    token = authorization[len(prefix) :].strip()
+    return hmac.compare_digest(token, cron_secret)
+
+
+@router.post("/api/v1/cron/memories")
+@router.get("/api/v1/cron/memories")
+async def cron_memories_tick(
+    request: Request,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    state = request.app.state
+    if not _verify_cron_bearer(authorization, state.settings.cron_secret):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unauthorized cron")
+    sent = await state.memories_service.run_daily_memories_tick(
+        bot=state.bot,
+        poster_service=state.poster_service,
+    )
+    return {"ok": True, "sent": sent}
+
+
+@router.post("/api/v1/admin/setup-webhook")
+async def setup_telegram_webhook(
+    request: Request,
+    x_webhook_secret: str | None = Header(default=None, alias="X-Webhook-Secret"),
+) -> dict[str, object]:
+    state = request.app.state
+    cfg = state.settings
+    if not cfg.webhook_secret or not x_webhook_secret or not hmac.compare_digest(
+        x_webhook_secret, cfg.webhook_secret
+    ):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid webhook secret")
+    if state.bot is None:
+        raise HTTPException(status_code=503, detail="Bot token is not configured")
+    if not cfg.has_https_webapp_url:
+        raise HTTPException(status_code=400, detail="HTTPS WEBAPP_URL is not configured")
+    webhook_url = f"{cfg.effective_webapp_url}/webhook/telegram"
+    await state.bot.set_webhook(
+        url=webhook_url,
+        secret_token=cfg.webhook_secret,
+        drop_pending_updates=False,
+    )
+    return {"ok": True, "webhook_url": webhook_url}
 
 
 @router.get("/api/v1/map/state", response_model=MapStateDTO)

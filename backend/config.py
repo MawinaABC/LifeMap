@@ -10,6 +10,8 @@ from typing import Literal
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+ROOT_DIR = Path(__file__).resolve().parent.parent
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -22,12 +24,17 @@ class Settings(BaseSettings):
     bot_token: str = Field(default="")
     bot_mode: Literal["polling", "webhook"] = Field(default="polling")
     webhook_secret: str = Field(default="")
+    cron_secret: str = Field(default="")
     webapp_url: str = Field(default="")
 
-    db_path: Path = Field(default=Path("data/lifemap.db"))
-    geo_data_dir: Path = Field(default=Path("assets/geo"))
-    fonts_dir: Path = Field(default=Path("assets/fonts"))
-    webapp_dist_dir: Path = Field(default=Path("webapp/dist"))
+    # Cloud SQLite (Turso / libSQL over Hrana HTTP v2) — used when set
+    turso_database_url: str = Field(default="")
+    turso_auth_token: str = Field(default="")
+
+    db_path: Path = Field(default=ROOT_DIR / "data" / "lifemap.db")
+    geo_data_dir: Path = Field(default=ROOT_DIR / "assets" / "geo")
+    fonts_dir: Path = Field(default=ROOT_DIR / "assets" / "fonts")
+    webapp_dist_dir: Path = Field(default=ROOT_DIR / "webapp" / "dist")
 
     dev_mode: bool = Field(default=False)
     photo_cache_max_mb: int = Field(default=64, ge=1, le=1024)
@@ -37,15 +44,24 @@ class Settings(BaseSettings):
     log_level: str = Field(default="INFO")
 
     @property
+    def is_turso_enabled(self) -> bool:
+        return bool(self.turso_database_url.strip())
+
+    @property
     def effective_webapp_url(self) -> str | None:
         raw = self.webapp_url.strip().rstrip("/")
         if raw:
             return raw
-        railway_domain = os.environ.get("RAILWAY_PUBLIC_DOMAIN", "").strip().strip("/")
-        if railway_domain:
-            if railway_domain.startswith(("http://", "https://")):
-                return railway_domain
-            return f"https://{railway_domain}"
+        for env_key in (
+            "VERCEL_PROJECT_PRODUCTION_URL",
+            "VERCEL_URL",
+            "RAILWAY_PUBLIC_DOMAIN",
+        ):
+            host = os.environ.get(env_key, "").strip().strip("/")
+            if host:
+                if host.startswith(("http://", "https://")):
+                    return host
+                return f"https://{host}"
         return None
 
     @property
@@ -65,7 +81,9 @@ class Settings(BaseSettings):
             return self.bot_token.strip()
         if self.webhook_secret.strip():
             return self.webhook_secret.strip()
-        # Only reachable in DEV_MODE without a bot token
+        if self.cron_secret.strip():
+            return self.cron_secret.strip()
+        # Only reachable in DEV_MODE without secrets
         return "lifemap-dev-ephemeral-photo-secret"
 
 

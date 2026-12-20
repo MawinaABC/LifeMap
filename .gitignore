@@ -11,16 +11,11 @@ __pycache__/
 !.env.example
 .cache/
 
-# Mutable runtime data (SQLite DB)
+# Mutable runtime data (local SQLite DB)
 data/*.db
 data/*.db-wal
 data/*.db-shm
 data/*.db-journal
-
-# Downloaded/generated static GIS assets & fonts (fetched by scripts/fetch_geodata.py)
-assets/geo/*.geojson
-assets/geo/*.json
-assets/fonts/*.ttf
 
 # Frontend
 webapp/node_modules/

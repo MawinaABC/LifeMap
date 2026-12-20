@@ -56,6 +56,13 @@ CREATE TABLE IF NOT EXISTS privacy_zones (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS fsm_storage (
+    storage_key TEXT PRIMARY KEY,
+    state TEXT,
+    data_json TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_checkins_user_created ON checkins(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_checkins_user_md ON checkins(user_id, local_month_day);
 CREATE INDEX IF NOT EXISTS idx_checkins_user_cell ON checkins(user_id, grid_cell_id);

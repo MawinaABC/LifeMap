@@ -53,6 +53,8 @@ def test_validate_init_data_checks_signature_and_expiry() -> None:
 
 
 async def test_api_auth_isolation_poster_and_healthz(test_settings: Settings) -> None:
+    # Configure cron_secret for cron endpoint tests
+    test_settings.cron_secret = "cron_secret_xyz"
     app = create_app(settings=test_settings, start_background_tasks=False)
     async with app.router.lifespan_context(app):
         transport = ASGITransport(app=app)
@@ -61,6 +63,26 @@ async def test_api_auth_isolation_poster_and_healthz(test_settings: Settings) ->
             hz = await client.get("/healthz")
             assert hz.status_code == 200
             assert hz.json()["geo_loaded"] is True
+            assert hz.json()["db_backend"] == "sqlite"
+
+            # Cron endpoint enforces CRON_SECRET bearer token
+            cron_no_auth = await client.post("/api/v1/cron/memories")
+            assert cron_no_auth.status_code == 401
+            cron_bad_auth = await client.post(
+                "/api/v1/cron/memories",
+                headers={"Authorization": "Bearer wrong"},
+            )
+            assert cron_bad_auth.status_code == 401
+            cron_ok = await client.post(
+                "/api/v1/cron/memories",
+                headers={"Authorization": "Bearer cron_secret_xyz"},
+            )
+            assert cron_ok.status_code == 200
+            assert cron_ok.json()["ok"] is True
+
+            # Setup-webhook endpoint enforces X-Webhook-Secret
+            wh_bad = await client.post("/api/v1/admin/setup-webhook")
+            assert wh_bad.status_code == 403
 
             # Missing initData -> 401
             unauth = await client.get("/api/v1/map/state")
@@ -109,3 +131,22 @@ async def test_api_auth_isolation_poster_and_healthz(test_settings: Settings) ->
             bad_url = sign_photo_url(chk_id, 1001, "wrong-secret")
             bad_photo = await client.get(bad_url)
             assert bad_photo.status_code == 403
+
+
+async def test_serverless_lazy_init_without_lifespan(test_settings: Settings) -> None:
+    """Verify FastAPI app initializes lazily even when ASGI lifespan is skipped (Vercel mode)."""
+    app = create_app(settings=test_settings, start_background_tasks=False)
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        hz = await client.get("/healthz")
+        assert hz.status_code == 200
+        assert hz.json()["status"] == "ok"
+        assert hz.json()["geo_loaded"] is True
+    await app.state.bot.session.close()
+    await app.state.db.close()
+
+
+def test_vercel_entrypoint_imports() -> None:
+    import api.index as vercel_entry
+
+    assert vercel_entry.app is not None
