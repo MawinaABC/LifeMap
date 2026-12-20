@@ -40,3 +40,22 @@ def test_fog_geojson_cuts_out_unlocked_country(geo_index: NaturalEarthIndex) -> 
     assert not fog_geom.contains(Point(37.6173, 55.7558))
     # Paris is locked -> covered by fog
     assert fog_geom.contains(Point(2.3522, 48.8566))
+
+
+async def test_ensure_runtime_assets_uses_local_files_without_network(tmp_path) -> None:
+    from backend.geo.assets_loader import ensure_runtime_assets
+
+    geo_dir = tmp_path / "geo"
+    fonts_dir = tmp_path / "fonts"
+    geo_dir.mkdir()
+    fonts_dir.mkdir()
+    (geo_dir / "countries_index.geojson").write_text("{}", encoding="utf-8")
+    (fonts_dir / "DejaVuSans.ttf").write_bytes(b"font")
+
+    out_geo, out_fonts = await ensure_runtime_assets(
+        geo_dir,
+        fonts_dir,
+        base_url="http://invalid.example.invalid",
+    )
+    assert out_geo == geo_dir
+    assert out_fonts == fonts_dir

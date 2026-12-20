@@ -571,7 +571,7 @@ async def get_photo_proxy(
             file_id=chk.photo_file_id,
             cache=state.photo_cache,
             dev_mode=state.settings.dev_mode,
-            fonts_dir=str(state.settings.fonts_dir),
+            fonts_dir=getattr(state, "fonts_dir", str(state.settings.fonts_dir)),
         )
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Photo fetch failed: {exc}") from exc

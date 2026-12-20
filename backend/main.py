@@ -31,6 +31,7 @@ from backend.db.repositories import (
     UserRepository,
     WishlistRepository,
 )
+from backend.geo.assets_loader import ensure_runtime_assets
 from backend.geo.natural_earth import NaturalEarthIndex
 from backend.services.checkin_service import CheckinService
 from backend.services.memories_service import MemoriesService
@@ -100,7 +101,15 @@ def create_app(
             )
             await database.connect()
 
-            index = geo_index or NaturalEarthIndex(cfg.geo_data_dir)
+            if geo_index is None:
+                resolved_geo_dir, resolved_fonts_dir = await ensure_runtime_assets(
+                    cfg.geo_data_dir,
+                    cfg.fonts_dir,
+                )
+                index = NaturalEarthIndex(resolved_geo_dir)
+            else:
+                index = geo_index
+                resolved_fonts_dir = cfg.fonts_dir
             users_repo = UserRepository(database)
             checkins_repo = CheckinRepository(database)
             wishlist_repo = WishlistRepository(database)
@@ -120,7 +129,7 @@ def create_app(
                 geo_index=index,
                 checkin_service=checkin_svc,
             )
-            poster_svc = PosterService(index, fonts_dir=str(cfg.fonts_dir))
+            poster_svc = PosterService(index, fonts_dir=str(resolved_fonts_dir))
             photo_cache = PhotoCache(
                 max_mb=cfg.photo_cache_max_mb,
                 ttl_sec=cfg.photo_url_ttl_sec,
@@ -158,6 +167,7 @@ def create_app(
             app.state.checkin_service = checkin_svc
             app.state.wishlist_service = wishlist_svc
             app.state.poster_service = poster_svc
+            app.state.fonts_dir = str(resolved_fonts_dir)
             app.state.photo_cache = photo_cache
             app.state.bot = active_bot
             app.state.dp = dp
